@@ -17,6 +17,7 @@ import { ChatConsole } from '../ui/chatConsole';
 import { GameHud } from '../ui/hud';
 import { GameMenus, type StartWorldConfig } from '../ui/menus';
 import { ContainerScreens } from '../ui/screens';
+import { ChunkWorkerPool } from '../workers/workerPool';
 
 export interface UrlLaunchParams {
   rd: number;
@@ -63,12 +64,15 @@ export class GameApp {
   private readonly root: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: GameRenderer;
+  private readonly workerPool: ChunkWorkerPool;
   private readonly soundEngine: ProceduralSoundEngine;
   private readonly menus: GameMenus;
   private readonly hud: GameHud;
   private readonly chat: ChatConsole;
   private readonly screens: ContainerScreens;
   private readonly input: InputController;
+  private readonly inflightChunkGen = new Set<string>();
+  private worldGenerationId = 0;
 
   private sim: SimulationWorld | null = null;
   private lastSnapshot: SimulationSnapshot | null = null;
@@ -100,7 +104,9 @@ export class GameApp {
     this.canvas.setAttribute('tabindex', '-1');
     this.root.append(this.canvas);
 
+    this.workerPool = new ChunkWorkerPool({ poolSize: 2 });
     this.renderer = new GameRenderer(this.canvas, launchParams.dpr);
+    this.renderer.setWorkerPool(this.workerPool);
     this.soundEngine = new ProceduralSoundEngine();
 
     this.hud = new GameHud(this.root, (slot) => {
@@ -270,6 +276,8 @@ export class GameApp {
   private startNewWorld(cfg: StartWorldConfig): void {
     this.soundEngine.unlock();
     this.stopLoop();
+    this.worldGenerationId += 1;
+    this.inflightChunkGen.clear();
     this.renderer.clearWorldMeshes();
     this.renderer.resetPerspective();
     this.chat.clearLog();
@@ -286,6 +294,7 @@ export class GameApp {
       renderDistance: cfg.renderDistance,
       locale: getLocale(),
       autoGenerateSpawnChunks: true,
+      deferChunkGeneration: cfg.renderDistance > 4,
     });
 
     const snap = this.sim.getSnapshot();
@@ -596,6 +605,7 @@ export class GameApp {
 
       if (ranTick) {
         this.screens.update(this.lastSnapshot.player);
+        this.pumpWorkerChunkGen();
       } else {
         // Reflect immediate orientation updates into cached snapshot for F3 between 50ms ticks
         this.lastSnapshot = {
@@ -654,12 +664,40 @@ export class GameApp {
     }
   }
 
+  private pumpWorkerChunkGen(): void {
+    if (!this.sim || this.disposed) return;
+    const activeSim = this.sim;
+    const pending = activeSim.getPendingChunkCoords(4);
+    if (pending.length === 0) return;
+
+    const seed = activeSim.getWorldSeed();
+    const gen = this.worldGenerationId;
+
+    for (const target of pending) {
+      const key = `${target.dimension}:${target.cx},${target.cz}`;
+      if (this.inflightChunkGen.has(key)) continue;
+      this.inflightChunkGen.add(key);
+
+      void this.workerPool
+        .generateChunk(seed, target.cx, target.cz, target.dimension)
+        .then((chunk) => {
+          this.inflightChunkGen.delete(key);
+          if (this.disposed || this.sim !== activeSim || this.worldGenerationId !== gen) return;
+          activeSim.applyGeneratedChunk(chunk);
+        })
+        .catch(() => {
+          this.inflightChunkGen.delete(key);
+        });
+    }
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.stopLoop();
     this.unsubscribeLocale();
     window.removeEventListener('resize', this.handleWindowResize);
+    this.workerPool.dispose();
     this.input.dispose();
     this.menus.dispose();
     this.hud.dispose();

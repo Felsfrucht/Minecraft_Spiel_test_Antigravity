@@ -419,10 +419,206 @@ function buildTileShaders(): Record<string, PixelShaderFn> {
     wooden_pickaxe: (px, py) => drawPickaxeIcon(px, py, [156, 114, 62]),
     stone_pickaxe: (px, py) => drawPickaxeIcon(px, py, [136, 136, 140]),
     iron_pickaxe: (px, py) => drawPickaxeIcon(px, py, [212, 218, 224]),
+    golden_pickaxe: (px, py) => drawPickaxeIcon(px, py, [242, 204, 52]),
     diamond_pickaxe: (px, py) => drawPickaxeIcon(px, py, [64, 224, 226]),
+    netherite_pickaxe: (px, py) => drawPickaxeIcon(px, py, [68, 62, 70]),
     wooden_axe: (px, py) => drawAxeIcon(px, py, [156, 114, 62]),
+    stone_axe: (px, py) => drawAxeIcon(px, py, [136, 136, 140]),
+    iron_axe: (px, py) => drawAxeIcon(px, py, [212, 218, 224]),
+    golden_axe: (px, py) => drawAxeIcon(px, py, [242, 204, 52]),
+    diamond_axe: (px, py) => drawAxeIcon(px, py, [64, 224, 226]),
+    netherite_axe: (px, py) => drawAxeIcon(px, py, [68, 62, 70]),
     wooden_shovel: (px, py) => drawShovelIcon(px, py, [156, 114, 62]),
+    stone_shovel: (px, py) => drawShovelIcon(px, py, [136, 136, 140]),
+    iron_shovel: (px, py) => drawShovelIcon(px, py, [212, 218, 224]),
+    golden_shovel: (px, py) => drawShovelIcon(px, py, [242, 204, 52]),
+    diamond_shovel: (px, py) => drawShovelIcon(px, py, [64, 224, 226]),
+    netherite_shovel: (px, py) => drawShovelIcon(px, py, [68, 62, 70]),
+    wooden_hoe: (px, py) => drawHoeIcon(px, py, [156, 114, 62]),
+    stone_hoe: (px, py) => drawHoeIcon(px, py, [136, 136, 140]),
+    iron_hoe: (px, py) => drawHoeIcon(px, py, [212, 218, 224]),
+    golden_hoe: (px, py) => drawHoeIcon(px, py, [242, 204, 52]),
+    diamond_hoe: (px, py) => drawHoeIcon(px, py, [64, 224, 226]),
+    netherite_hoe: (px, py) => drawHoeIcon(px, py, [68, 62, 70]),
     wooden_sword: (px, py) => drawSwordIcon(px, py, [156, 114, 62]),
+    stone_sword: (px, py) => drawSwordIcon(px, py, [136, 136, 140]),
+    iron_sword: (px, py) => drawSwordIcon(px, py, [212, 218, 224]),
+    golden_sword: (px, py) => drawSwordIcon(px, py, [242, 204, 52]),
+    diamond_sword: (px, py) => drawSwordIcon(px, py, [64, 224, 226]),
+    netherite_sword: (px, py) => drawSwordIcon(px, py, [68, 62, 70]),
+
+    shears: (px, py) => {
+      if ((px >= 3 && px <= 6 && py >= 9 && py <= 13) && (px === 3 || px === 6 || py === 9 || py === 13)) {
+        return rgb(168, 174, 182, 255);
+      }
+      if ((px >= 7 && px <= 12 && py >= 3 && py <= 8 && (px - py === 4 || px - py === 3 || px + py === 14))) {
+        return rgb(212, 218, 224, 255);
+      }
+      return [0, 0, 0, 0];
+    },
+    bucket: (px, py) => {
+      if ((px >= 4 && px <= 11 && py >= 6 && py <= 13) && (px === 4 || px === 11 || py === 13 || py >= 7)) {
+        return px === 4 || px === 11 || py === 13 ? rgb(120, 128, 136, 255) : rgb(186, 194, 204, 255);
+      }
+      if ((py === 3 || py === 4) && px >= 5 && px <= 10) return rgb(140, 146, 154, 255);
+      return [0, 0, 0, 0];
+    },
+    lava_bucket: (px, py) => {
+      if (py >= 5 && py <= 7 && px >= 4 && px <= 11) return rgb(246, 114, 24, 255);
+      if ((px >= 4 && px <= 11 && py >= 8 && py <= 13) && (px === 4 || px === 11 || py === 13 || py >= 8)) {
+        return px === 4 || px === 11 || py === 13 ? rgb(120, 128, 136, 255) : rgb(186, 194, 204, 255);
+      }
+      if ((py === 3 || py === 4) && px >= 5 && px <= 10) return rgb(140, 146, 154, 255);
+      return [0, 0, 0, 0];
+    },
+
+    deepslate: (px, py, rand) => {
+      const band = (py % 4 === 0 && px % 6 < 4) ? -12 : (px % 5 === 2 ? 8 : 0);
+      return shade([74, 74, 82], band + rand(60) * 22 - 11);
+    },
+    sandstone: (_px, py, rand) => {
+      const band = py < 3 ? 12 : py % 5 === 0 ? -10 : 0;
+      return shade([216, 200, 146], band + rand(61) * 18 - 9);
+    },
+    snow: (_px, _py, rand) => shade([242, 248, 252], rand(62) * 12 - 6),
+    spruce_log_top: (px, py, rand) => {
+      const dist = Math.max(Math.abs(px - 7.5), Math.abs(py - 7.5));
+      if (dist >= 6.5) return shade([58, 38, 22], rand(63) * 16 - 8);
+      return shade([136, 98, 56], (Math.floor(dist) % 2 === 0 ? 10 : -10) + rand(64) * 12 - 6);
+    },
+    spruce_log_side: (px, _py, rand) => shade([62, 42, 24], (px % 3 === 0 ? -14 : 8) + rand(65) * 16 - 8),
+    spruce_planks: (px, py, rand) => {
+      const seam = py % 4 === 0 || px === (Math.floor(py / 4) * 5 + 3) % 16;
+      return shade(seam ? [76, 52, 28] : [114, 82, 48], rand(66) * 16 - 8);
+    },
+    spruce_leaves: (px, py, rand) => {
+      if (rand(67) < 0.18 && (px + py) % 2 === 0) return [0, 0, 0, 0];
+      const v = 165 + (rand(68) * 50 - 25);
+      return rgb(v * 0.88, v, v * 0.92, 255);
+    },
+    jungle_log_top: (px, py, rand) => {
+      const dist = Math.max(Math.abs(px - 7.5), Math.abs(py - 7.5));
+      if (dist >= 6.5) return shade([84, 68, 34], rand(69) * 16 - 8);
+      return shade([164, 124, 78], (Math.floor(dist) % 2 === 0 ? 10 : -8) + rand(70) * 12 - 6);
+    },
+    jungle_log_side: (_px, py, rand) => shade([88, 72, 36], (py % 3 === 0 ? -12 : 8) + rand(71) * 18 - 9),
+    jungle_planks: (px, py, rand) => {
+      const seam = py % 4 === 0 || px === (Math.floor(py / 4) * 5 + 3) % 16;
+      return shade(seam ? [116, 82, 56] : [164, 118, 84], rand(72) * 16 - 8);
+    },
+    jungle_leaves: (px, py, rand) => {
+      if (rand(73) < 0.22 && (px + py) % 2 === 0) return [0, 0, 0, 0];
+      const v = 205 + (rand(74) * 46 - 23);
+      return rgb(v, v, v, 255);
+    },
+    mycelium_top: (_px, _py, rand) => {
+      const speck = rand(75) > 0.8 ? 16 : -6;
+      return shade([116, 98, 116], speck + rand(76) * 20 - 10);
+    },
+    mycelium_side: (px, py, rand) => {
+      if (py < 3 + (hashCoords3D(93, px, 0, 0) % 2)) return shade([116, 98, 116], rand(77) * 18 - 9);
+      return dirtPixel(px, py, rand);
+    },
+    sculk: (px, py, rand) => {
+      const spot = (px * 7 + py * 11) % 13 === 0;
+      return spot ? rgb(28, 148, 158) : shade([14, 34, 42], rand(78) * 16 - 8);
+    },
+    lava: (px, py, rand) => {
+      const crust = Math.sin(px * 0.7 + py * 0.6) > 0.35;
+      return crust ? shade([212, 68, 14], rand(79) * 24 - 12) : shade([252, 166, 36], rand(80) * 24 - 12);
+    },
+    glowstone: (px, py, rand) => {
+      const seam = (px + py * 2) % 7 === 0;
+      return seam ? shade([142, 92, 34], rand(81) * 16 - 8) : shade([248, 214, 114], rand(82) * 22 - 11);
+    },
+    lantern: (px, py, rand) => {
+      if (px >= 5 && px <= 10 && py >= 4 && py <= 13) {
+        if (px === 5 || px === 10 || py === 4 || py === 13) return rgb(52, 58, 66, 255);
+        return shade([252, 206, 92], rand(83) * 20 - 10, 255);
+      }
+      if ((px === 7 || px === 8) && py >= 1 && py <= 3) return rgb(64, 70, 78, 255);
+      return [0, 0, 0, 0];
+    },
+    soul_torch: (px, py, rand) => {
+      if (px >= 6 && px <= 9 && py >= 1 && py <= 5) {
+        if (px >= 7 && px <= 8 && py >= 3 && py <= 5) return rgb(196, 252, 255, 255);
+        return rgb(48, 204 + rand(84) * 40, 236, 255);
+      }
+      if (px >= 7 && px <= 8 && py >= 6 && py <= 15) return shade([86, 62, 48], rand(85) * 18 - 9, 255);
+      return [0, 0, 0, 0];
+    },
+    redstone_torch: (px, py, rand) => {
+      if (px >= 6 && px <= 9 && py >= 2 && py <= 5) {
+        return rgb(246, 48 + rand(86) * 32, 36, 255);
+      }
+      if (px >= 7 && px <= 8 && py >= 6 && py <= 15) return shade([136, 98, 52], rand(87) * 18 - 9, 255);
+      return [0, 0, 0, 0];
+    },
+    magma_block: (px, py, rand) => {
+      const crack = (px + py * 3) % 5 === 0;
+      return crack ? shade([246, 134, 24], rand(88) * 20 - 10) : shade([62, 26, 18], rand(89) * 16 - 8);
+    },
+    copper_ore: (px, py, rand) => orePixel(px, py, rand, ORE_FLECKS_A, [218, 118, 72], [96, 184, 148]),
+    redstone_ore: (px, py, rand) => orePixel(px, py, rand, ORE_FLECKS_B, [216, 26, 24], [255, 96, 84]),
+    lapis_ore: (px, py, rand) => orePixel(px, py, rand, ORE_FLECKS_A, [34, 72, 186], [76, 132, 244]),
+    emerald_ore: (px, py, rand) => orePixel(px, py, rand, ORE_FLECKS_B, [26, 198, 86], [108, 248, 152]),
+    copper_block: (px, py, rand) => shade([194, 108, 76], (px === 0 || py === 0 || px === 15 || py === 15 ? -24 : 0) + rand(90) * 16 - 8),
+    exposed_copper: (px, py, rand) => shade([156, 126, 104], (px === 0 || py === 0 || px === 15 || py === 15 ? -20 : 0) + rand(91) * 18 - 9),
+    weathered_copper: (px, py, rand) => shade([108, 152, 122], (px === 0 || py === 0 || px === 15 || py === 15 ? -20 : 0) + rand(92) * 18 - 9),
+    oxidized_copper: (px, py, rand) => shade([82, 166, 136], (px === 0 || py === 0 || px === 15 || py === 15 ? -20 : 0) + rand(93) * 18 - 9),
+    farmland_dry: (px, py, rand) => shade([114, 78, 48], (py % 4 === 0 ? -18 : 0) + rand(94) * 16 - 8),
+    farmland_wet: (px, py, rand) => shade([76, 48, 28], (py % 4 === 0 ? -16 : 0) + rand(95) * 16 - 8),
+    wheat_0: (px, py) => ((px === 4 || px === 8 || px === 11) && py >= 12 ? rgb(98, 174, 52, 255) : [0, 0, 0, 0]),
+    wheat_7: (px, py, rand) => {
+      if ((px === 3 || px === 6 || px === 9 || px === 12) && py >= 3) {
+        return py <= 7 ? shade([224, 194, 74], rand(96) * 20 - 10, 255) : rgb(146, 154, 56, 255);
+      }
+      return [0, 0, 0, 0];
+    },
+    fire: (px, py, rand) => {
+      const h = 15 - py;
+      if (h > 12 || (px + py) % 3 === 0 && h > 7) return [0, 0, 0, 0];
+      if (px >= 2 && px <= 13 && h <= 11 - Math.abs(px - 7.5)) {
+        return h < 4 ? rgb(255, 242, 132, 255) : rgb(248, 118 + rand(97) * 60, 24, 255);
+      }
+      return [0, 0, 0, 0];
+    },
+    anvil: (px, py, rand) => {
+      const dark = px === 0 || py === 0 || px === 15 || py === 15 ? -14 : 0;
+      return shade([74, 76, 82], dark + rand(98) * 14 - 7);
+    },
+    concrete_powder: (_px, _py, rand) => shade([188, 192, 196], rand(99) * 28 - 14),
+    vines: (px, py, rand) => {
+      if ((px % 3 === 1 || py % 4 === 2) && rand(100) > 0.25) {
+        const v = 188 + rand(101) * 40 - 20;
+        return rgb(v, v, v, 255);
+      }
+      return [0, 0, 0, 0];
+    },
+    brown_mushroom: (px, py) => {
+      if (py >= 7 && py <= 10 && px >= 4 && px <= 11) return rgb(156, 114, 78, 255);
+      if ((px === 7 || px === 8) && py >= 11 && py <= 15) return rgb(216, 204, 184, 255);
+      return [0, 0, 0, 0];
+    },
+    red_mushroom: (px, py) => {
+      if (py >= 7 && py <= 10 && px >= 4 && px <= 11) {
+        return (px + py) % 4 === 0 ? rgb(244, 240, 236, 255) : rgb(218, 42, 38, 255);
+      }
+      if ((px === 7 || px === 8) && py >= 11 && py <= 15) return rgb(224, 214, 198, 255);
+      return [0, 0, 0, 0];
+    },
+    coal: (px, py) => (Math.hypot(px - 7.5, py - 7.5) <= 4.5 ? rgb(34, 34, 40, 255) : [0, 0, 0, 0]),
+    raw_iron: (px, py) => (Math.hypot(px - 7.5, py - 7.5) <= 4.5 ? rgb(206, 166, 134, 255) : [0, 0, 0, 0]),
+    raw_copper: (px, py) => (Math.hypot(px - 7.5, py - 7.5) <= 4.5 ? rgb(214, 118, 72, 255) : [0, 0, 0, 0]),
+    raw_gold: (px, py) => (Math.hypot(px - 7.5, py - 7.5) <= 4.5 ? rgb(242, 198, 48, 255) : [0, 0, 0, 0]),
+    diamond: (px, py) => (Math.abs(px - 7.5) + Math.abs(py - 7.5) <= 5 ? rgb(72, 236, 232, 255) : [0, 0, 0, 0]),
+    emerald: (px, py) => (Math.abs(px - 7.5) <= 3.5 && Math.abs(py - 7.5) <= 4.5 ? rgb(34, 218, 96, 255) : [0, 0, 0, 0]),
+    lapis_lazuli: (px, py) => (Math.hypot(px - 7.5, py - 7.5) <= 4.2 ? rgb(44, 88, 212, 255) : [0, 0, 0, 0]),
+    redstone: (px, py) => (Math.hypot(px - 7.5, py - 7.5) <= 4.2 ? rgb(224, 34, 28, 255) : [0, 0, 0, 0]),
+    wheat_seeds: (px, py) => ((px === 5 && py === 9) || (px === 9 && py === 7) || (px === 7 && py === 11) ? rgb(142, 168, 62, 255) : [0, 0, 0, 0]),
+    wheat_item: (px, py) => (px + py >= 12 && px + py <= 18 && px >= 3 && px <= 12 ? rgb(224, 192, 68, 255) : [0, 0, 0, 0]),
+    flint: (px, py) => (Math.abs(px - 7.5) + Math.abs(py - 8) <= 4.5 ? rgb(68, 70, 78, 255) : [0, 0, 0, 0]),
+    glowstone_dust: (px, py) => (Math.hypot(px - 7.5, py - 7.5) <= 4.2 ? rgb(250, 216, 102, 255) : [0, 0, 0, 0]),
   };
 
   for (let s = 0; s < 10; s += 1) {
@@ -430,6 +626,16 @@ function buildTileShaders(): Record<string, PixelShaderFn> {
   }
 
   return shaders;
+}
+
+function drawHoeIcon(px: number, py: number, head: readonly [number, number, number]): Rgba {
+  if (px + py === 15 && px >= 3 && px <= 11 && py >= 4 && py <= 12) {
+    return rgb(128, 86, 44, 255);
+  }
+  if ((py === 3 && px >= 8 && px <= 12) || (py === 4 && px >= 11 && px <= 12)) {
+    return rgb(head[0], head[1], head[2], 255);
+  }
+  return [0, 0, 0, 0];
 }
 
 function drawPickaxeIcon(px: number, py: number, head: readonly [number, number, number]): Rgba {

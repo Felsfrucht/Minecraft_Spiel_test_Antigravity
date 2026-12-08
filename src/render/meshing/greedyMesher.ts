@@ -338,7 +338,12 @@ function internTileId(tileId: string): number {
   return num;
 }
 
-function getFaceTileId(def: BlockDef, faceIdx: FaceIndex): string {
+function getFaceTileId(def: BlockDef, faceIdx: FaceIndex, stateId = 0): string {
+  if (def.id === 'farmland' && faceIdx === 0 && stateId !== 0) {
+    if ((decodeBlockState(stateId).properties.moisture ?? 0) > 0) {
+      return 'farmland_wet';
+    }
+  }
   switch (faceIdx) {
     case 0:
       return def.atlasTiles.top;
@@ -848,19 +853,21 @@ function emitNonFullAndSpecialBlocks(
           continue;
         }
 
-        // 2. Fluid (`water`)
+        // 2. Fluid (`water`, `lava`)
         if (def.shape === 'fluid') {
           const level = props.level ?? 0;
           const above = blocks[paddedIdx(px, py + 1, pz)] ?? 0;
-          const aboveIsWater = getBaseBlockId(above) === BLOCK_IDS.water;
-          const topH = aboveIsWater
-            ? 1.0
-            : Math.max(0.125, ((8 - Math.min(7, level)) / 8) * 0.875);
+          const aboveIsSame = getBaseBlockId(above) === def.baseId;
+          const topH =
+            aboveIsSame || level === 8
+              ? 1.0
+              : Math.max(0.125, ((8 - Math.min(7, level)) / 8) * 0.875);
+          const fluidBlockNorm = def.emission >= 15 ? 1.0 : blockNorm;
 
           for (let faceIdx = 0 as FaceIndex; faceIdx < 6; faceIdx = (faceIdx + 1) as FaceIndex) {
             const [nx, ny, nz] = FACE_NORMALS[faceIdx]!;
             const neighbor = blocks[paddedIdx(px + nx, py + ny, pz + nz)] ?? 0;
-            if (isBlockOpaqueForCulling(neighbor) || getBaseBlockId(neighbor) === BLOCK_IDS.water) {
+            if (isBlockOpaqueForCulling(neighbor) || getBaseBlockId(neighbor) === def.baseId) {
               continue;
             }
             const mask = 1 << faceIdx;
@@ -879,7 +886,7 @@ function emitNonFullAndSpecialBlocks(
               def.atlasTiles,
               tintNorm,
               skyNorm,
-              blockNorm,
+              fluidBlockNorm,
               false,
               mask,
             );
@@ -1221,9 +1228,14 @@ function emitNonFullAndSpecialBlocks(
           continue;
         }
 
-        // 8. Crossed foliage (`tall_grass`, `poppy`)
+        // 8. Crossed foliage (`tall_grass`, `poppy`, `wheat`, `fire`, `vines`, mushrooms)
         if (def.shape === 'cross') {
-          const tile = def.atlasTiles.north;
+          const tile =
+            def.id === 'wheat'
+              ? (props.age ?? 0) < 4
+                ? 'wheat_0'
+                : 'wheat_7'
+              : def.atlasTiles.north;
           const x0 = lx + 0.15;
           const x1 = lx + 0.85;
           const z0 = lz + 0.15;
@@ -1377,6 +1389,30 @@ function emitNonFullAndSpecialBlocks(
               blockNorm,
             );
           }
+          continue;
+        }
+
+        // 11. Snow layer (1/8 block height)
+        if (def.shape === 'snow') {
+          emitAxisBox(
+            cutout,
+            blocks,
+            lx,
+            ly,
+            lz,
+            0,
+            0,
+            0,
+            1,
+            0.125,
+            1,
+            def.atlasTiles,
+            tintNorm,
+            skyNorm,
+            blockNorm,
+            false,
+          );
+          continue;
         }
       }
     }
@@ -1432,7 +1468,7 @@ export function meshPaddedSubChunk(padded: PaddedSubChunkData): SubChunkMeshBuff
           }
 
           const def = getBlockDef(stateId);
-          const tileId = getFaceTileId(def, faceIdx);
+          const tileId = getFaceTileId(def, faceIdx, stateId);
           const tileNum = internTileId(tileId);
           const biomeNum = biomes[pz * PADDED_SIZE + px] ?? 0;
           const [r, g, b] = getFaceTintRgb255(def, faceIdx, biomeNum);

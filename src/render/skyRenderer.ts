@@ -104,6 +104,9 @@ export class SkyRenderer {
   private readonly starMaterial: THREE.PointsMaterial;
   private readonly cloudsMesh: THREE.Mesh;
   private readonly cloudMaterial: THREE.MeshBasicMaterial;
+  private readonly precipPoints: THREE.Points;
+  private readonly precipMaterial: THREE.PointsMaterial;
+  private readonly precipBasePositions: Float32Array;
   private readonly zenithColor = new THREE.Color();
   private readonly horizonColor = new THREE.Color();
   private readonly glowColor = new THREE.Color();
@@ -188,6 +191,39 @@ export class SkyRenderer {
     this.starPoints.renderOrder = 2;
     this.group.add(this.starPoints);
 
+    // Precipitation particle cloud around camera
+    const precipRng = createMulberry32(77123);
+    const precipCount = 600;
+    this.precipBasePositions = new Float32Array(precipCount * 3);
+    const precipLive = new Float32Array(precipCount * 3);
+    for (let i = 0; i < precipCount; i += 1) {
+      const px = (precipRng() - 0.5) * 32;
+      const py = precipRng() * 24;
+      const pz = (precipRng() - 0.5) * 32;
+      this.precipBasePositions[i * 3] = px;
+      this.precipBasePositions[i * 3 + 1] = py;
+      this.precipBasePositions[i * 3 + 2] = pz;
+      precipLive[i * 3] = px;
+      precipLive[i * 3 + 1] = py - 12;
+      precipLive[i * 3 + 2] = pz;
+    }
+    const precipGeo = new THREE.BufferGeometry();
+    precipGeo.setAttribute('position', new THREE.BufferAttribute(precipLive, 3));
+    this.precipMaterial = new THREE.PointsMaterial({
+      color: 0x99bfff,
+      size: 2.5,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.7,
+      depthTest: true,
+      depthWrite: false,
+    });
+    this.precipPoints = new THREE.Points(precipGeo, this.precipMaterial);
+    this.precipPoints.visible = false;
+    this.precipPoints.frustumCulled = false;
+    this.precipPoints.renderOrder = 5;
+    this.group.add(this.precipPoints);
+
     // Single merged drifting voxel cloud layer at Y = 192
     this.cloudMaterial = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -214,6 +250,7 @@ export class SkyRenderer {
     alpha: number,
     weather: WeatherKind,
     renderDistance: number,
+    isColdBiome = false,
   ): SkyEnvironmentState {
     const t = ((dayTime % DAY_LENGTH_TICKS) + DAY_LENGTH_TICKS) % DAY_LENGTH_TICKS;
 
@@ -329,6 +366,26 @@ export class SkyRenderer {
     this.cloudMaterial.color.setRGB(cloudShade, cloudShade, Math.min(1, cloudShade * 1.03));
     this.cloudMaterial.opacity = weather === 'thunder' ? 0.5 : 0.82;
 
+    // Rain / Snow precipitation around camera
+    if (weather === 'clear') {
+      this.precipPoints.visible = false;
+    } else {
+      this.precipPoints.visible = true;
+      this.precipMaterial.color.setHex(isColdBiome ? 0xf2f7ff : 0x89b4fa);
+      this.precipMaterial.size = isColdBiome ? 3.5 : 2.5;
+      const fallSpeed = isColdBiome ? 0.14 : 0.55;
+      const posAttr = this.precipPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const tSec = (totalTimeTicks + alpha) * fallSpeed;
+      const count = arr.length / 3;
+      for (let i = 0; i < count; i += 1) {
+        const baseY = this.precipBasePositions[i * 3 + 1]!;
+        const y = (((baseY - tSec) % 24) + 24) % 24 - 12;
+        arr[i * 3 + 1] = y;
+      }
+      posAttr.needsUpdate = true;
+    }
+
     this.fogColor.copy(this.horizonColor);
     const fogFar = Math.max(38, renderDistance * 16 - 4);
     const fogNear = fogFar * 0.56;
@@ -350,6 +407,8 @@ export class SkyRenderer {
     (this.moonMesh.material as THREE.Material).dispose();
     this.starPoints.geometry.dispose();
     this.starMaterial.dispose();
+    this.precipPoints.geometry.dispose();
+    this.precipMaterial.dispose();
     this.cloudsMesh.geometry.dispose();
     this.cloudMaterial.dispose();
   }

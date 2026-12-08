@@ -17,7 +17,7 @@ import {
   type DimensionId,
   type Vec3,
 } from './math/coords';
-import { hashSeed } from './math/prng';
+import { createMulberry32, hashSeed } from './math/prng';
 import type { VoxelRaycastHit } from './math/raycast';
 import {
   raycastPlayerTarget,
@@ -36,14 +36,24 @@ import {
 import type { BiomeId } from './registry/biomes';
 import type { ItemStack } from './registry/items';
 import type { ChunkColumnData } from './world/chunk';
-import { generateSandboxChunk } from './world/sandboxGen';
+import { FluidSimulator } from './world/fluids';
+import {
+  GravitySystem,
+  type FallingBlockEntity,
+  type GravityDropEvent,
+} from './world/gravity';
+import { stepRandomTicks } from './world/randomTicks';
 import { WorldStore } from './world/worldStore';
+import { generateOverworldChunk } from './worldgen/chunkGenerator';
+import { findSafeSpawnPoint } from './worldgen/noisePipeline';
 
 export type SimEvent =
   | PhysicsTickEvent
   | InteractionEvent
+  | GravityDropEvent
   | { type: 'chatMessage'; text: string; isError: boolean }
   | { type: 'weatherChange'; weather: WeatherKind }
+  | { type: 'lightningStrike'; x: number; y: number; z: number }
   | { type: 'dimensionChanged'; dimension: DimensionId };
 
 export type InventoryAction =
@@ -118,7 +128,7 @@ export interface SimulationSnapshot {
   biome: BiomeId;
   light: { sky: number; block: number };
   loadedChunksCount: number;
-  entities: readonly unknown[];
+  entities: readonly FallingBlockEntity[];
   bossBar: null;
   events: readonly SimEvent[];
 }
@@ -143,6 +153,7 @@ export interface SimulationWorldOptions {
   initialDayTime?: number;
   initialWeather?: WeatherKind;
   autoGenerateSpawnChunks?: boolean;
+  deferChunkGeneration?: boolean;
 }
 
 export interface ISimulationWorld {
@@ -154,6 +165,7 @@ export interface ISimulationWorld {
   getChunk(cx: number, cz: number, dimension?: DimensionId): ChunkColumnData | undefined;
   getLoadedChunkKeys(dimension?: DimensionId): string[];
   getRenderDistance(): number;
+  getSimulationDistance(): number;
   setRenderDistance(rd: number): void;
   getWorldSeed(): number;
   getGameMode(): GameMode;
@@ -183,6 +195,9 @@ function cloneStack(stack: ItemStack | null | undefined): ItemStack | null {
 export class SimulationWorld implements ISimulationWorld {
   private readonly worldSeed: number;
   private readonly worldStore: WorldStore;
+  private readonly fluidSimulator = new FluidSimulator();
+  private readonly gravitySystem = new GravitySystem();
+  private readonly randomTickRng: () => number;
   private readonly player: PlayerState;
   private tickCount = 0;
   private dayTime: number;
@@ -190,6 +205,7 @@ export class SimulationWorld implements ISimulationWorld {
   private weather: WeatherKind;
   private weatherDurationTicks = 6000;
   private renderDistance: number;
+  private deferChunkGeneration: boolean;
   private locale: Locale;
   private lastPlayerChunkX: number;
   private lastPlayerChunkZ: number;
@@ -199,8 +215,15 @@ export class SimulationWorld implements ISimulationWorld {
   public constructor(options: SimulationWorldOptions = {}) {
     this.worldSeed = hashSeed(options.seed ?? 1337);
     this.worldStore = new WorldStore();
+    this.randomTickRng = createMulberry32(this.worldSeed ^ 0x9e3779b9);
     this.player = createDefaultPlayerState(options.gameMode ?? 'survival');
+    const safeSpawn = findSafeSpawnPoint(this.worldSeed);
+    this.player.pos.x = safeSpawn.x;
+    this.player.pos.y = safeSpawn.y;
+    this.player.pos.z = safeSpawn.z;
+
     this.renderDistance = clampRenderDistance(options.renderDistance ?? DEFAULT_RENDER_DISTANCE);
+    this.deferChunkGeneration = options.deferChunkGeneration ?? false;
     this.locale = options.locale ?? getLocale();
     if (options.locale) {
       setLocale(options.locale);
@@ -209,11 +232,16 @@ export class SimulationWorld implements ISimulationWorld {
     this.dayTime = ((startDayTime % DAY_LENGTH_TICKS) + DAY_LENGTH_TICKS) % DAY_LENGTH_TICKS;
     this.weather = options.initialWeather ?? 'clear';
 
+    this.worldStore.setOnBlockChanged((x, y, z, _prev, _next, dim) => {
+      this.fluidSimulator.scheduleNeighborhood(this.worldStore, x, y, z, dim, this.tickCount);
+      this.gravitySystem.scheduleColumnCheck(x, y, z, dim);
+    });
+
     this.lastPlayerChunkX = worldToChunkCoord(this.player.pos.x);
     this.lastPlayerChunkZ = worldToChunkCoord(this.player.pos.z);
 
     if (options.autoGenerateSpawnChunks !== false) {
-      this.ensureChunksAroundPlayer();
+      this.ensureChunksAroundPlayer(this.deferChunkGeneration ? 1 : undefined);
       this.lastTargetBlock = raycastPlayerTarget(this.player, this.worldStore);
     }
   }
@@ -242,9 +270,13 @@ export class SimulationWorld implements ISimulationWorld {
     return this.renderDistance;
   }
 
+  public getSimulationDistance(): number {
+    return Math.min(this.renderDistance, 6);
+  }
+
   public setRenderDistance(rd: number): void {
     this.renderDistance = clampRenderDistance(rd);
-    this.ensureChunksAroundPlayer();
+    this.ensureChunksAroundPlayer(this.deferChunkGeneration ? 1 : undefined);
   }
 
   public getWorldSeed(): number {
@@ -291,10 +323,35 @@ export class SimulationWorld implements ISimulationWorld {
     this.worldStore.setChunk(chunk);
   }
 
-  public ensureChunksAroundPlayer(): string[] {
+  public getPendingChunkCoords(limit = 16): { cx: number; cz: number; dimension: DimensionId }[] {
     const centerCx = worldToChunkCoord(this.player.pos.x);
     const centerCz = worldToChunkCoord(this.player.pos.z);
     const rd = this.renderDistance;
+    const maxChunkCoord = Math.floor(WORLD_BORDER / 16);
+    const missing: { cx: number; cz: number; distSq: number }[] = [];
+
+    for (let dz = -rd; dz <= rd; dz += 1) {
+      for (let dx = -rd; dx <= rd; dx += 1) {
+        const cx = centerCx + dx;
+        const cz = centerCz + dz;
+        if (Math.abs(cx) > maxChunkCoord || Math.abs(cz) > maxChunkCoord) continue;
+        if (!this.worldStore.hasChunk(cx, cz, this.player.dimension)) {
+          missing.push({ cx, cz, distSq: dx * dx + dz * dz });
+        }
+      }
+    }
+    missing.sort((a, b) => a.distSq - b.distSq);
+    return missing.slice(0, limit).map((m) => ({
+      cx: m.cx,
+      cz: m.cz,
+      dimension: this.player.dimension,
+    }));
+  }
+
+  public ensureChunksAroundPlayer(maxSyncRadius?: number): string[] {
+    const centerCx = worldToChunkCoord(this.player.pos.x);
+    const centerCz = worldToChunkCoord(this.player.pos.z);
+    const rd = maxSyncRadius !== undefined ? Math.min(this.renderDistance, maxSyncRadius) : this.renderDistance;
     const maxChunkCoord = Math.floor(WORLD_BORDER / 16);
     const newlyLoaded: string[] = [];
 
@@ -306,7 +363,7 @@ export class SimulationWorld implements ISimulationWorld {
           continue;
         }
         if (!this.worldStore.hasChunk(cx, cz, this.player.dimension)) {
-          const chunk = generateSandboxChunk(this.worldSeed, cx, cz, this.player.dimension);
+          const chunk = generateOverworldChunk(this.worldSeed, cx, cz, this.player.dimension);
           this.worldStore.setChunk(chunk);
           newlyLoaded.push(chunkKey(cx, cz, this.player.dimension));
         }
@@ -314,7 +371,7 @@ export class SimulationWorld implements ISimulationWorld {
     }
 
     // Unload unmodified chunks beyond renderDistance + 2
-    const unloadRadius = rd + 2;
+    const unloadRadius = this.renderDistance + 2;
     for (const chunk of this.worldStore.getLoadedChunks(this.player.dimension)) {
       if (chunk.dirtyPersist) {
         continue;
@@ -346,6 +403,15 @@ export class SimulationWorld implements ISimulationWorld {
         this.weather = 'clear';
         this.weatherDurationTicks = 6000;
         tickEvents.push({ type: 'weatherChange', weather: 'clear' });
+      } else if (this.weather === 'thunder' && this.randomTickRng() < 0.004) {
+        const lx = Math.floor(this.player.pos.x + (this.randomTickRng() - 0.5) * 48);
+        const lz = Math.floor(this.player.pos.z + (this.randomTickRng() - 0.5) * 48);
+        tickEvents.push({
+          type: 'lightningStrike',
+          x: lx,
+          y: Math.floor(this.player.pos.y),
+          z: lz,
+        });
       }
     }
 
@@ -355,12 +421,34 @@ export class SimulationWorld implements ISimulationWorld {
     const curCx = worldToChunkCoord(this.player.pos.x);
     const curCz = worldToChunkCoord(this.player.pos.z);
     if (curCx !== this.lastPlayerChunkX || curCz !== this.lastPlayerChunkZ) {
-      this.ensureChunksAroundPlayer();
+      this.ensureChunksAroundPlayer(this.deferChunkGeneration ? 1 : undefined);
     }
 
     const interaction = stepPlayerInteraction(this.player, input, this.worldStore);
     this.lastTargetBlock = interaction.targetBlock;
     tickEvents.push(...interaction.events);
+
+    const simDist = this.getSimulationDistance();
+    this.fluidSimulator.stepTick(
+      this.worldStore,
+      this.tickCount,
+      curCx,
+      curCz,
+      simDist,
+      this.player.dimension,
+    );
+    const dropEvents = this.gravitySystem.stepTick(this.worldStore, this.player.dimension);
+    tickEvents.push(...dropEvents);
+
+    stepRandomTicks(
+      this.worldStore,
+      curCx,
+      curCz,
+      simDist,
+      this.weather,
+      this.player.dimension,
+      this.randomTickRng,
+    );
 
     return this.buildSnapshot(tickEvents);
   }
@@ -563,7 +651,9 @@ export class SimulationWorld implements ISimulationWorld {
         block: this.worldStore.getBlockLight(bx, by, bz, this.player.dimension),
       },
       loadedChunksCount: this.worldStore.getLoadedChunkKeys(this.player.dimension).length,
-      entities: [],
+      entities: this.gravitySystem
+        .getEntities(this.player.dimension)
+        .map((e) => ({ ...e, pos: { ...e.pos }, vel: { ...e.vel } })),
       bossBar: null,
       events,
     };

@@ -39,7 +39,8 @@ export type BlockShapeKind =
   | 'torch'
   | 'fluid'
   | 'ladder'
-  | 'door';
+  | 'door'
+  | 'snow';
 
 export type BlockRenderLayer = 'none' | 'opaque' | 'cutout' | 'translucent';
 export type BlockTintType = 'none' | 'grass' | 'foliage' | 'water';
@@ -61,6 +62,9 @@ export interface BlockProperties {
   doorHalf?: 'lower' | 'upper';
   level?: number;
   waterlogged?: boolean;
+  persistent?: boolean;
+  age?: number;
+  moisture?: number;
 }
 
 export type BlockName =
@@ -102,7 +106,47 @@ export type BlockName =
   | 'crafting_table'
   | 'chest'
   | 'ladder'
-  | 'hay_block';
+  | 'hay_block'
+  | 'deepslate'
+  | 'sandstone'
+  | 'snow'
+  | 'snow_block'
+  | 'spruce_log'
+  | 'spruce_planks'
+  | 'spruce_leaves'
+  | 'jungle_log'
+  | 'jungle_planks'
+  | 'jungle_leaves'
+  | 'mycelium'
+  | 'sculk'
+  | 'lava'
+  | 'glowstone'
+  | 'lantern'
+  | 'soul_torch'
+  | 'redstone_torch'
+  | 'magma_block'
+  | 'copper_ore'
+  | 'redstone_ore'
+  | 'lapis_ore'
+  | 'emerald_ore'
+  | 'copper_block'
+  | 'exposed_copper'
+  | 'weathered_copper'
+  | 'oxidized_copper'
+  | 'farmland'
+  | 'wheat'
+  | 'fire'
+  | 'anvil'
+  | 'concrete_powder'
+  | 'vines'
+  | 'brown_mushroom'
+  | 'red_mushroom';
+
+export interface BlockDropRule {
+  readonly itemId: string;
+  readonly minCount: number;
+  readonly maxCount: number;
+}
 
 export interface BlockDef {
   readonly baseId: number;
@@ -125,8 +169,11 @@ export interface BlockDef {
   readonly replaceable: boolean;
   readonly climbable: boolean;
   readonly isFluid: boolean;
+  readonly gravity: boolean;
+  readonly flammable: boolean;
   readonly preferredTool?: ToolCategory;
   readonly minToolTier: number;
+  readonly dropItem?: BlockDropRule;
   readonly soundGroup: SoundGroup;
   readonly tintType: BlockTintType;
   readonly atlasTiles: BlockFaceTiles;
@@ -197,8 +244,11 @@ interface BlockDefInput {
   replaceable?: boolean;
   climbable?: boolean;
   isFluid?: boolean;
+  gravity?: boolean;
+  flammable?: boolean;
   preferredTool?: ToolCategory;
   minToolTier?: number;
+  dropItem?: BlockDropRule;
   soundGroup?: SoundGroup;
   tintType?: BlockTintType;
   atlasTiles: BlockFaceTiles;
@@ -206,8 +256,15 @@ interface BlockDefInput {
 
 function makeBlock(input: BlockDefInput): BlockDef {
   const shape = input.shape ?? 'full';
-  const solid = input.solid ?? (shape !== 'empty' && shape !== 'cross' && shape !== 'torch' && shape !== 'fluid' && shape !== 'ladder');
-  const fullCube = input.fullCube ?? (shape === 'full');
+  const solid =
+    input.solid ??
+    (shape !== 'empty' &&
+      shape !== 'cross' &&
+      shape !== 'torch' &&
+      shape !== 'fluid' &&
+      shape !== 'ladder' &&
+      shape !== 'snow');
+  const fullCube = input.fullCube ?? shape === 'full';
   const lightTransparent = input.lightTransparent ?? !fullCube;
   return {
     baseId: input.baseId,
@@ -230,8 +287,11 @@ function makeBlock(input: BlockDefInput): BlockDef {
     replaceable: input.replaceable ?? false,
     climbable: input.climbable ?? false,
     isFluid: input.isFluid ?? false,
+    gravity: input.gravity ?? false,
+    flammable: input.flammable ?? false,
     preferredTool: input.preferredTool,
     minToolTier: input.minToolTier ?? 0,
+    dropItem: input.dropItem,
     soundGroup: input.soundGroup ?? 'stone',
     tintType: input.tintType ?? 'none',
     atlasTiles: input.atlasTiles,
@@ -740,9 +800,436 @@ export const BLOCK_LIST: readonly BlockDef[] = Object.freeze([
     i18nKey: 'block.hay_block',
     hardness: 0.5,
     fallDamageMultiplier: 0.2,
+    flammable: true,
     preferredTool: 'hoe',
     soundGroup: 'grass',
     atlasTiles: pillarTiles('hay_block_top', 'hay_block_side'),
+  }),
+  makeBlock({
+    baseId: 39,
+    id: 'deepslate',
+    i18nKey: 'block.deepslate',
+    hardness: 3.0,
+    blastResistance: 6.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 1,
+    soundGroup: 'stone',
+    atlasTiles: uniformTiles('deepslate'),
+  }),
+  makeBlock({
+    baseId: 40,
+    id: 'sandstone',
+    i18nKey: 'block.sandstone',
+    hardness: 0.8,
+    blastResistance: 0.8,
+    preferredTool: 'pickaxe',
+    minToolTier: 1,
+    soundGroup: 'stone',
+    atlasTiles: uniformTiles('sandstone'),
+  }),
+  makeBlock({
+    baseId: 41,
+    id: 'snow',
+    i18nKey: 'block.snow',
+    shape: 'snow',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    hardness: 0.1,
+    replaceable: true,
+    preferredTool: 'shovel',
+    minToolTier: 1,
+    soundGroup: 'snow',
+    atlasTiles: uniformTiles('snow'),
+  }),
+  makeBlock({
+    baseId: 42,
+    id: 'snow_block',
+    i18nKey: 'block.snow_block',
+    hardness: 0.2,
+    preferredTool: 'shovel',
+    minToolTier: 1,
+    soundGroup: 'snow',
+    atlasTiles: uniformTiles('snow'),
+  }),
+  makeBlock({
+    baseId: 43,
+    id: 'spruce_log',
+    i18nKey: 'block.spruce_log',
+    hardness: 2.0,
+    flammable: true,
+    preferredTool: 'axe',
+    soundGroup: 'wood',
+    atlasTiles: pillarTiles('spruce_log_top', 'spruce_log_side'),
+  }),
+  makeBlock({
+    baseId: 44,
+    id: 'spruce_planks',
+    i18nKey: 'block.spruce_planks',
+    hardness: 2.0,
+    blastResistance: 3.0,
+    flammable: true,
+    preferredTool: 'axe',
+    soundGroup: 'wood',
+    atlasTiles: uniformTiles('spruce_planks'),
+  }),
+  makeBlock({
+    baseId: 45,
+    id: 'spruce_leaves',
+    i18nKey: 'block.spruce_leaves',
+    renderLayer: 'cutout',
+    solid: true,
+    fullCube: true,
+    lightTransparent: true,
+    opacity: 1,
+    hardness: 0.2,
+    flammable: true,
+    preferredTool: 'hoe',
+    soundGroup: 'grass',
+    tintType: 'foliage',
+    atlasTiles: uniformTiles('spruce_leaves'),
+  }),
+  makeBlock({
+    baseId: 46,
+    id: 'jungle_log',
+    i18nKey: 'block.jungle_log',
+    hardness: 2.0,
+    flammable: true,
+    preferredTool: 'axe',
+    soundGroup: 'wood',
+    atlasTiles: pillarTiles('jungle_log_top', 'jungle_log_side'),
+  }),
+  makeBlock({
+    baseId: 47,
+    id: 'jungle_planks',
+    i18nKey: 'block.jungle_planks',
+    hardness: 2.0,
+    blastResistance: 3.0,
+    flammable: true,
+    preferredTool: 'axe',
+    soundGroup: 'wood',
+    atlasTiles: uniformTiles('jungle_planks'),
+  }),
+  makeBlock({
+    baseId: 48,
+    id: 'jungle_leaves',
+    i18nKey: 'block.jungle_leaves',
+    renderLayer: 'cutout',
+    solid: true,
+    fullCube: true,
+    lightTransparent: true,
+    opacity: 1,
+    hardness: 0.2,
+    flammable: true,
+    preferredTool: 'hoe',
+    soundGroup: 'grass',
+    tintType: 'foliage',
+    atlasTiles: uniformTiles('jungle_leaves'),
+  }),
+  makeBlock({
+    baseId: 49,
+    id: 'mycelium',
+    i18nKey: 'block.mycelium',
+    hardness: 0.6,
+    preferredTool: 'shovel',
+    dropItem: { itemId: 'dirt', minCount: 1, maxCount: 1 },
+    soundGroup: 'grass',
+    atlasTiles: topSideBottomTiles('mycelium_top', 'mycelium_side', 'dirt'),
+  }),
+  makeBlock({
+    baseId: 50,
+    id: 'sculk',
+    i18nKey: 'block.sculk',
+    hardness: 0.2,
+    preferredTool: 'hoe',
+    soundGroup: 'grass',
+    atlasTiles: uniformTiles('sculk'),
+  }),
+  makeBlock({
+    baseId: 51,
+    id: 'lava',
+    i18nKey: 'block.lava',
+    shape: 'fluid',
+    renderLayer: 'translucent',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 2,
+    emission: 15,
+    hardness: -1,
+    replaceable: true,
+    isFluid: true,
+    soundGroup: 'lava',
+    atlasTiles: uniformTiles('lava'),
+  }),
+  makeBlock({
+    baseId: 52,
+    id: 'glowstone',
+    i18nKey: 'block.glowstone',
+    emission: 15,
+    hardness: 0.3,
+    dropItem: { itemId: 'glowstone_dust', minCount: 2, maxCount: 4 },
+    soundGroup: 'glass',
+    atlasTiles: uniformTiles('glowstone'),
+  }),
+  makeBlock({
+    baseId: 53,
+    id: 'lantern',
+    i18nKey: 'block.lantern',
+    shape: 'torch',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    emission: 15,
+    hardness: 3.5,
+    preferredTool: 'pickaxe',
+    minToolTier: 1,
+    soundGroup: 'metal',
+    atlasTiles: uniformTiles('lantern'),
+  }),
+  makeBlock({
+    baseId: 54,
+    id: 'soul_torch',
+    i18nKey: 'block.soul_torch',
+    shape: 'torch',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    emission: 10,
+    hardness: 0.0,
+    soundGroup: 'wood',
+    atlasTiles: uniformTiles('soul_torch'),
+  }),
+  makeBlock({
+    baseId: 55,
+    id: 'redstone_torch',
+    i18nKey: 'block.redstone_torch',
+    shape: 'torch',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    emission: 7,
+    hardness: 0.0,
+    soundGroup: 'wood',
+    atlasTiles: uniformTiles('redstone_torch'),
+  }),
+  makeBlock({
+    baseId: 56,
+    id: 'magma_block',
+    i18nKey: 'block.magma_block',
+    emission: 3,
+    hardness: 0.5,
+    preferredTool: 'pickaxe',
+    minToolTier: 1,
+    soundGroup: 'stone',
+    atlasTiles: uniformTiles('magma_block'),
+  }),
+  makeBlock({
+    baseId: 57,
+    id: 'copper_ore',
+    i18nKey: 'block.copper_ore',
+    hardness: 3.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 2,
+    dropItem: { itemId: 'raw_copper', minCount: 2, maxCount: 5 },
+    soundGroup: 'stone',
+    atlasTiles: uniformTiles('copper_ore'),
+  }),
+  makeBlock({
+    baseId: 58,
+    id: 'redstone_ore',
+    i18nKey: 'block.redstone_ore',
+    hardness: 3.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 3,
+    dropItem: { itemId: 'redstone', minCount: 4, maxCount: 5 },
+    soundGroup: 'stone',
+    atlasTiles: uniformTiles('redstone_ore'),
+  }),
+  makeBlock({
+    baseId: 59,
+    id: 'lapis_ore',
+    i18nKey: 'block.lapis_ore',
+    hardness: 3.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 2,
+    dropItem: { itemId: 'lapis_lazuli', minCount: 4, maxCount: 9 },
+    soundGroup: 'stone',
+    atlasTiles: uniformTiles('lapis_ore'),
+  }),
+  makeBlock({
+    baseId: 60,
+    id: 'emerald_ore',
+    i18nKey: 'block.emerald_ore',
+    hardness: 3.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 3,
+    dropItem: { itemId: 'emerald', minCount: 1, maxCount: 1 },
+    soundGroup: 'stone',
+    atlasTiles: uniformTiles('emerald_ore'),
+  }),
+  makeBlock({
+    baseId: 61,
+    id: 'copper_block',
+    i18nKey: 'block.copper_block',
+    hardness: 3.0,
+    blastResistance: 6.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 2,
+    soundGroup: 'metal',
+    atlasTiles: uniformTiles('copper_block'),
+  }),
+  makeBlock({
+    baseId: 62,
+    id: 'exposed_copper',
+    i18nKey: 'block.exposed_copper',
+    hardness: 3.0,
+    blastResistance: 6.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 2,
+    soundGroup: 'metal',
+    atlasTiles: uniformTiles('exposed_copper'),
+  }),
+  makeBlock({
+    baseId: 63,
+    id: 'weathered_copper',
+    i18nKey: 'block.weathered_copper',
+    hardness: 3.0,
+    blastResistance: 6.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 2,
+    soundGroup: 'metal',
+    atlasTiles: uniformTiles('weathered_copper'),
+  }),
+  makeBlock({
+    baseId: 64,
+    id: 'oxidized_copper',
+    i18nKey: 'block.oxidized_copper',
+    hardness: 3.0,
+    blastResistance: 6.0,
+    preferredTool: 'pickaxe',
+    minToolTier: 2,
+    soundGroup: 'metal',
+    atlasTiles: uniformTiles('oxidized_copper'),
+  }),
+  makeBlock({
+    baseId: 65,
+    id: 'farmland',
+    i18nKey: 'block.farmland',
+    hardness: 0.6,
+    preferredTool: 'shovel',
+    dropItem: { itemId: 'dirt', minCount: 1, maxCount: 1 },
+    soundGroup: 'grass',
+    atlasTiles: topSideBottomTiles('farmland_dry', 'dirt', 'dirt'),
+  }),
+  makeBlock({
+    baseId: 66,
+    id: 'wheat',
+    i18nKey: 'block.wheat',
+    shape: 'cross',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    hardness: 0.0,
+    dropItem: { itemId: 'wheat_seeds', minCount: 1, maxCount: 1 },
+    soundGroup: 'grass',
+    atlasTiles: uniformTiles('wheat_7'),
+  }),
+  makeBlock({
+    baseId: 67,
+    id: 'fire',
+    i18nKey: 'block.fire',
+    shape: 'cross',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    emission: 15,
+    hardness: 0.0,
+    replaceable: true,
+    soundGroup: 'wool',
+    atlasTiles: uniformTiles('fire'),
+  }),
+  makeBlock({
+    baseId: 68,
+    id: 'anvil',
+    i18nKey: 'block.anvil',
+    hardness: 5.0,
+    blastResistance: 1200,
+    gravity: true,
+    preferredTool: 'pickaxe',
+    minToolTier: 1,
+    soundGroup: 'metal',
+    atlasTiles: uniformTiles('anvil'),
+  }),
+  makeBlock({
+    baseId: 69,
+    id: 'concrete_powder',
+    i18nKey: 'block.concrete_powder',
+    hardness: 0.5,
+    gravity: true,
+    preferredTool: 'shovel',
+    soundGroup: 'sand',
+    atlasTiles: uniformTiles('concrete_powder'),
+  }),
+  makeBlock({
+    baseId: 70,
+    id: 'vines',
+    i18nKey: 'block.vines',
+    shape: 'cross',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    hardness: 0.2,
+    replaceable: true,
+    climbable: true,
+    flammable: true,
+    preferredTool: 'axe',
+    soundGroup: 'grass',
+    tintType: 'foliage',
+    atlasTiles: uniformTiles('vines'),
+  }),
+  makeBlock({
+    baseId: 71,
+    id: 'brown_mushroom',
+    i18nKey: 'block.brown_mushroom',
+    shape: 'cross',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    emission: 1,
+    hardness: 0.0,
+    soundGroup: 'grass',
+    atlasTiles: uniformTiles('brown_mushroom'),
+  }),
+  makeBlock({
+    baseId: 72,
+    id: 'red_mushroom',
+    i18nKey: 'block.red_mushroom',
+    shape: 'cross',
+    renderLayer: 'cutout',
+    solid: false,
+    fullCube: false,
+    lightTransparent: true,
+    opacity: 0,
+    hardness: 0.0,
+    soundGroup: 'grass',
+    atlasTiles: uniformTiles('red_mushroom'),
   }),
 ]);
 
@@ -801,6 +1288,40 @@ export const BLOCK_IDS: Readonly<Record<BlockName, BlockStateId>> = {
   chest: 36,
   ladder: 37,
   hay_block: 38,
+  deepslate: 39,
+  sandstone: 40,
+  snow: 41,
+  snow_block: 42,
+  spruce_log: 43,
+  spruce_planks: 44,
+  spruce_leaves: 45,
+  jungle_log: 46,
+  jungle_planks: 47,
+  jungle_leaves: 48,
+  mycelium: 49,
+  sculk: 50,
+  lava: 51,
+  glowstone: 52,
+  lantern: 53,
+  soul_torch: 54,
+  redstone_torch: 55,
+  magma_block: 56,
+  copper_ore: 57,
+  redstone_ore: 58,
+  lapis_ore: 59,
+  emerald_ore: 60,
+  copper_block: 61,
+  exposed_copper: 62,
+  weathered_copper: 63,
+  oxidized_copper: 64,
+  farmland: 65,
+  wheat: 66,
+  fire: 67,
+  anvil: 68,
+  concrete_powder: 69,
+  vines: 70,
+  brown_mushroom: 71,
+  red_mushroom: 72,
 };
 
 const CARDINALS: readonly CardinalDirection[] = ['north', 'east', 'south', 'west'];
@@ -841,6 +1362,50 @@ export function getBlockByName(name: string): BlockDef | undefined {
   return BLOCK_BY_NAME_MAP.get(normalized);
 }
 
+export function isLeavesBlock(stateId: BlockStateId): boolean {
+  const base = stateId & BLOCK_BASE_ID_MASK;
+  return (
+    base === BLOCK_IDS.oak_leaves ||
+    base === BLOCK_IDS.spruce_leaves ||
+    base === BLOCK_IDS.jungle_leaves
+  );
+}
+
+export function isLogBlock(stateId: BlockStateId): boolean {
+  const base = stateId & BLOCK_BASE_ID_MASK;
+  return (
+    base === BLOCK_IDS.oak_log ||
+    base === BLOCK_IDS.spruce_log ||
+    base === BLOCK_IDS.jungle_log
+  );
+}
+
+export function isGravityBlock(stateId: BlockStateId): boolean {
+  const base = stateId & BLOCK_BASE_ID_MASK;
+  return (
+    base === BLOCK_IDS.sand ||
+    base === BLOCK_IDS.gravel ||
+    base === BLOCK_IDS.anvil ||
+    base === BLOCK_IDS.concrete_powder ||
+    getBlockDef(stateId).gravity
+  );
+}
+
+export function isFlammableBlock(stateId: BlockStateId): boolean {
+  const base = stateId & BLOCK_BASE_ID_MASK;
+  return (
+    base === BLOCK_IDS.oak_log ||
+    base === BLOCK_IDS.oak_planks ||
+    base === BLOCK_IDS.oak_leaves ||
+    base === BLOCK_IDS.oak_slab ||
+    base === BLOCK_IDS.oak_stairs ||
+    base === BLOCK_IDS.oak_fence ||
+    base === BLOCK_IDS.white_wool ||
+    base === BLOCK_IDS.tall_grass ||
+    getBlockDef(stateId).flammable
+  );
+}
+
 export function encodeBlockState(
   blockOrName: BlockStateId | string,
   props: BlockProperties = {},
@@ -877,9 +1442,24 @@ export function encodeBlockState(
       break;
     }
     case 'ladder':
-    case 'torch':
-    case 'full': {
+    case 'torch': {
       if (props.facing !== undefined) {
+        variant = cardinalToBits(props.facing);
+      }
+      break;
+    }
+    case 'cross': {
+      if (def.id === 'wheat' && props.age !== undefined) {
+        variant = Math.max(0, Math.min(7, Math.floor(props.age)));
+      }
+      break;
+    }
+    case 'full': {
+      if (isLeavesBlock(def.baseId)) {
+        variant = props.persistent ? 1 : 0;
+      } else if (def.id === 'farmland' && props.moisture !== undefined) {
+        variant = Math.max(0, Math.min(7, Math.floor(props.moisture)));
+      } else if (props.facing !== undefined) {
         variant = cardinalToBits(props.facing);
       }
       break;
@@ -929,8 +1509,20 @@ export function decodeBlockState(stateId: BlockStateId): { block: BlockDef; prop
       properties.facing = bitsToCardinal(variant & 0x3);
       break;
     }
+    case 'cross': {
+      if (block.id === 'wheat') {
+        properties.age = variant & 0x7;
+      }
+      break;
+    }
     default:
-      if (block.id === 'chest' && variant !== 0) {
+      if (isLeavesBlock(block.baseId)) {
+        if ((variant & 1) !== 0) {
+          properties.persistent = true;
+        }
+      } else if (block.id === 'farmland') {
+        properties.moisture = variant & 0x7;
+      } else if (block.id === 'chest' && variant !== 0) {
         properties.facing = bitsToCardinal(variant & 0x3);
       }
       break;
@@ -981,6 +1573,69 @@ export function getBlockOpacity(stateId: BlockStateId): number {
 export function getBlockEmission(stateId: BlockStateId): number {
   return getBlockDef(stateId).emission;
 }
+
+export function computeBlockDrops(
+  stateId: BlockStateId,
+  toolTier: number,
+  toolCategory?: ToolCategory,
+): { itemId: string; count: number }[] {
+  const { block, properties } = decodeBlockState(stateId);
+  if (block.baseId === 0 || block.hardness < 0 || block.isFluid || block.id === 'fire') {
+    return [];
+  }
+
+  // Enforce required harvest tier when minToolTier > 0
+  if (block.minToolTier > 0) {
+    const validTool = block.preferredTool === undefined || toolCategory === block.preferredTool;
+    if (!validTool || toolTier < block.minToolTier) {
+      return [];
+    }
+  }
+
+  if (block.id === 'glass' || block.id === 'ice' || block.id === 'tall_grass') {
+    return [];
+  }
+  if (isLeavesBlock(block.baseId)) {
+    return toolCategory === 'shears' ? [{ itemId: block.id, count: 1 }] : [];
+  }
+  if (block.id === 'wheat') {
+    return (properties.age ?? 0) >= 7
+      ? [
+          { itemId: 'wheat_item', count: 1 },
+          { itemId: 'wheat_seeds', count: 2 },
+        ]
+      : [{ itemId: 'wheat_seeds', count: 1 }];
+  }
+  if (block.id === 'stone') {
+    return [{ itemId: 'cobblestone', count: 1 }];
+  }
+  if (block.id === 'grass_block') {
+    return [{ itemId: 'dirt', count: 1 }];
+  }
+  if (block.id === 'coal_ore') {
+    return [{ itemId: 'coal', count: 1 }];
+  }
+  if (block.id === 'iron_ore') {
+    return [{ itemId: 'raw_iron', count: 1 }];
+  }
+  if (block.id === 'gold_ore') {
+    return [{ itemId: 'raw_gold', count: 1 }];
+  }
+  if (block.id === 'diamond_ore') {
+    return [{ itemId: 'diamond', count: 1 }];
+  }
+  if (block.dropItem) {
+    return [{ itemId: block.dropItem.itemId, count: block.dropItem.minCount }];
+  }
+  if (block.shape === 'slab' && properties.half === 'double') {
+    return [{ itemId: block.id, count: 2 }];
+  }
+  return [{ itemId: block.id, count: 1 }];
+}
+
+const SNOW_SEL_BOX: readonly AABB[] = Object.freeze([
+  { minX: 0, minY: 0, minZ: 0, maxX: 1, maxY: 0.125, maxZ: 1 },
+]);
 
 /**
  * Returns local `[0..1]` collision boxes for physics resolution.
@@ -1072,6 +1727,8 @@ export function getBlockSelectionBoxes(stateId: BlockStateId): readonly AABB[] {
       return FENCE_SEL_BOX;
     case 'ladder':
       return FULL_BOX;
+    case 'snow':
+      return SNOW_SEL_BOX;
     case 'full':
       return def.id === 'chest' ? CHEST_BOX : FULL_BOX;
     default:

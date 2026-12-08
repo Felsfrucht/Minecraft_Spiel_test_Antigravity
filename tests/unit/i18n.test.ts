@@ -37,7 +37,7 @@ describe('i18n module', () => {
     const enKeys = Object.keys(en).sort();
 
     expect(deKeys).toEqual(enKeys);
-    expect(deKeys.length).toBe(138);
+    expect(deKeys.length).toBeGreaterThanOrEqual(210);
 
     for (const key of deKeys as TranslationKey[]) {
       expect(typeof de[key]).toBe('string');

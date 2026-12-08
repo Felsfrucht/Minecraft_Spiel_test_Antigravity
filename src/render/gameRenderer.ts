@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import { getLookDirection, worldToChunkCoord } from '../sim/math/coords';
 import { raycastVoxels } from '../sim/math/raycast';
+import { getBiomeDef } from '../sim/registry/biomes';
 import { getBlockCollisionBoxes, getBlockDef } from '../sim/registry/blocks';
 import { getItemDef } from '../sim/registry/items';
 import type { PlayerSnapshot, SimulationSnapshot } from '../sim/simulationWorld';
 import type { WorldStore } from '../sim/world/worldStore';
+import type { ChunkWorkerPool } from '../workers/workerPool';
 import { BlockOverlayRenderer } from './blockOverlay';
 import { ChunkMeshManager } from './chunkMeshManager';
+import { EntityRenderer, type RenderableEntity } from './entityRenderer';
 import { createTerrainMaterials, type TerrainMaterials } from './materials';
 import { getAtlasTileCoord } from './meshing/atlasLayout';
 import { SkyRenderer } from './skyRenderer';
@@ -243,6 +246,7 @@ export class GameRenderer {
   private readonly chunkMeshManager: ChunkMeshManager;
   private readonly skyRenderer: SkyRenderer;
   private readonly blockOverlay: BlockOverlayRenderer;
+  private readonly entityRenderer: EntityRenderer;
   private readonly avatarRig: PlayerAvatarRig;
 
   private perspective: CameraPerspective = 'first_person';
@@ -294,6 +298,7 @@ export class GameRenderer {
     this.chunkMeshManager = new ChunkMeshManager(this.scene, this.terrainMaterials);
     this.skyRenderer = new SkyRenderer(this.scene);
     this.blockOverlay = new BlockOverlayRenderer(this.scene, this.atlas.texture);
+    this.entityRenderer = new EntityRenderer(this.scene, this.atlas);
 
     this.avatarRig = createPlayerAvatarRig();
     this.avatarRig.root.visible = false;
@@ -386,6 +391,10 @@ export class GameRenderer {
     this.viewmodelCamera.updateProjectionMatrix();
   }
 
+  public setWorkerPool(pool: ChunkWorkerPool | null): void {
+    this.chunkMeshManager.setWorkerPool(pool);
+  }
+
   public getAtlas(): ProceduralAtlas {
     return this.atlas;
   }
@@ -396,6 +405,7 @@ export class GameRenderer {
 
   public clearWorldMeshes(): void {
     this.chunkMeshManager.clearAll();
+    this.entityRenderer.clear();
   }
 
   public updateHeldItemVisual(player: PlayerSnapshot, dayLightFactor: number): void {
@@ -408,7 +418,12 @@ export class GameRenderer {
         this.handArmMesh.visible = true;
         this.handBlockMesh.visible = false;
         this.handItemMesh.visible = false;
-      } else if (itemDef.placesBlock !== undefined && itemDef.id !== 'water_bucket') {
+      } else if (
+        itemDef.placesBlock !== undefined &&
+        itemDef.id !== 'water_bucket' &&
+        itemDef.id !== 'lava_bucket' &&
+        itemDef.id !== 'wheat_seeds'
+      ) {
         const blockDef = getBlockDef(itemDef.placesBlock);
         const faceOrder = [
           blockDef.atlasTiles.east,
@@ -574,7 +589,10 @@ export class GameRenderer {
         limbSwing * 0.8 - (this.isSwinging ? Math.sin(this.swingProgress * Math.PI) * 1.1 : 0);
     }
 
-    // Update sky, sun/moon/stars, drifting clouds, and horizon fog
+    // Update sky, sun/moon/stars, drifting clouds, precipitation, and horizon fog
+    const biomeDef = getBiomeDef(snapshot.biome);
+    const isColdBiome =
+      biomeDef.temperature <= 0.25 || (biomeDef.id === 'mountains' && p.pos.y >= 95);
     const skyEnv = this.skyRenderer.update(
       this.camera.position,
       this.originX,
@@ -584,9 +602,17 @@ export class GameRenderer {
       clampedAlpha,
       snapshot.weather,
       renderDistance,
+      isColdBiome,
     );
     this.terrainMaterials.updateEnvironment(skyEnv);
     this.scene.background = skyEnv.fogColor;
+
+    this.entityRenderer.update(
+      snapshot.entities as readonly RenderableEntity[],
+      this.originX,
+      this.originZ,
+      skyEnv.dayLightFactor,
+    );
 
     // Update block outline wireframe & 10-stage break crack decals
     this.blockOverlay.update(
@@ -632,6 +658,7 @@ export class GameRenderer {
     if (this.disposed) return;
     this.disposed = true;
     this.chunkMeshManager.dispose();
+    this.entityRenderer.dispose();
     this.terrainMaterials.dispose();
     this.skyRenderer.dispose();
     this.blockOverlay.dispose();

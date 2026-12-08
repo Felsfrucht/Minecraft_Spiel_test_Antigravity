@@ -11,15 +11,17 @@ import {
 import { raycastVoxels, type VoxelRaycastHit } from '../math/raycast';
 import {
   BLOCK_IDS,
+  computeBlockDrops,
   decodeBlockState,
   encodeBlockState,
   getBlockCollisionBoxes,
   getBlockDef,
+  isLeavesBlock,
   withBlockProperties,
   type BlockStateId,
   type SoundGroup,
 } from '../registry/blocks';
-import { getItemDef } from '../registry/items';
+import { getItemDef, type ItemStack } from '../registry/items';
 import type { WorldStore } from '../world/worldStore';
 import type { PlayerInputTick, PlayerState } from './playerState';
 
@@ -46,6 +48,7 @@ export type InteractionEvent =
       x: number;
       y: number;
       z: number;
+      drops?: readonly { itemId: string; count: number }[];
     }
   | {
       type: 'blockPlace';
@@ -203,6 +206,42 @@ function toggleDoorAt(
   return nextOpen;
 }
 
+function giveDropsToPlayer(
+  player: PlayerState,
+  drops: readonly { itemId: string; count: number }[],
+): void {
+  for (const drop of drops) {
+    const def = getItemDef(drop.itemId);
+    if (!def) continue;
+    let remaining = drop.count;
+    const fill = (slots: (ItemStack | null)[]): void => {
+      for (let i = 0; i < slots.length && remaining > 0; i += 1) {
+        const s = slots[i];
+        if (s && s.itemId === def.id && s.count < def.maxStack) {
+          const add = Math.min(def.maxStack - s.count, remaining);
+          s.count += add;
+          remaining -= add;
+        }
+      }
+      for (let i = 0; i < slots.length && remaining > 0; i += 1) {
+        if (slots[i] === null) {
+          const add = Math.min(def.maxStack, remaining);
+          slots[i] = {
+            itemId: def.id,
+            count: add,
+            ...(def.maxDurability !== undefined ? { durability: def.maxDurability } : {}),
+          };
+          remaining -= add;
+        }
+      }
+    };
+    fill(player.hotbar);
+    if (remaining > 0) {
+      fill(player.inventory);
+    }
+  }
+}
+
 export function stepPlayerInteraction(
   player: PlayerState,
   input: PlayerInputTick,
@@ -293,7 +332,17 @@ export function stepPlayerInteraction(
       if (Number.isFinite(breakTicks)) {
         player.breakProgress = Math.min(1, player.breakProgress + 1 / breakTicks);
         if (player.breakProgress >= 1 - 1e-6) {
+          const heldStack = player.hotbar[player.selectedSlot];
+          const heldDef = heldStack ? getItemDef(heldStack.itemId) : undefined;
+          const drops = computeBlockDrops(
+            blockId,
+            heldDef?.toolTier ?? 0,
+            heldDef?.toolCategory,
+          );
           breakBlockWithPairedParts(world, bx, by, bz, blockId, player.dimension);
+          if (drops.length > 0) {
+            giveDropsToPlayer(player, drops);
+          }
           events.push({
             type: 'blockBreak',
             blockId,
@@ -301,6 +350,7 @@ export function stepPlayerInteraction(
             x: bx,
             y: by,
             z: bz,
+            drops,
           });
           player.breakTarget = null;
           player.breakProgress = 0;
@@ -365,7 +415,54 @@ export function stepPlayerInteraction(
     } else if (player.gameMode !== 'adventure') {
       const heldStack = player.hotbar[player.selectedSlot];
       const heldDef = heldStack ? getItemDef(heldStack.itemId) : undefined;
-      if (heldStack && heldStack.count > 0 && heldDef && heldDef.placesBlock !== undefined) {
+
+      // Hoe tilling grass/dirt into farmland when above block is air
+      if (
+        heldStack &&
+        heldDef &&
+        heldDef.toolCategory === 'hoe' &&
+        (hitDef.id === 'grass_block' || hitDef.id === 'dirt') &&
+        by + 1 <= MAX_Y &&
+        world.getBlock(bx, by + 1, bz, player.dimension) === 0
+      ) {
+        const farmlandState = encodeBlockState('farmland', { moisture: 0 });
+        world.setBlock(bx, by, bz, farmlandState, player.dimension);
+        events.push({
+          type: 'blockPlace',
+          blockId: farmlandState,
+          soundGroup: 'grass',
+          x: bx,
+          y: by,
+          z: bz,
+        });
+        player.placeCooldownTicks = PLACE_COOLDOWN_TICKS;
+      } else if (heldStack && heldStack.count > 0 && heldDef && heldDef.id === 'bucket') {
+        // Empty bucket picks up adjacent water/lava source in front of target face
+        const [nx, ny, nz] = targetBlock.faceNormal;
+        const fx = bx + nx;
+        const fy = by + ny;
+        const fz = bz + nz;
+        if (isValidBlockY(fy) && isWithinWorldBorder(fx, fz)) {
+          const adj = world.getBlock(fx, fy, fz, player.dimension);
+          const adjDecoded = decodeBlockState(adj);
+          if (
+            (adjDecoded.block.id === 'water' || adjDecoded.block.id === 'lava') &&
+            (adjDecoded.properties.level ?? 0) === 0
+          ) {
+            world.setBlock(fx, fy, fz, 0, player.dimension);
+            const filledId = adjDecoded.block.id === 'lava' ? 'lava_bucket' : 'water_bucket';
+            if (player.gameMode !== 'creative') {
+              if (heldStack.count === 1) {
+                player.hotbar[player.selectedSlot] = { itemId: filledId, count: 1 };
+              } else {
+                heldStack.count -= 1;
+                giveDropsToPlayer(player, [{ itemId: filledId, count: 1 }]);
+              }
+            }
+            player.placeCooldownTicks = PLACE_COOLDOWN_TICKS;
+          }
+        }
+      } else if (heldStack && heldStack.count > 0 && heldDef && heldDef.placesBlock !== undefined) {
         const placeBaseId = heldDef.placesBlock;
         const placeDef = getBlockDef(placeBaseId);
         const [nx, ny, nz] = targetBlock.faceNormal;
@@ -472,6 +569,8 @@ export function stepPlayerInteraction(
                   open: false,
                   doorHalf: 'lower',
                 });
+              } else if (isLeavesBlock(placeDef.baseId)) {
+                placedState = encodeBlockState(placeDef.baseId, { persistent: true });
               }
 
               if (placeDef.id === 'oak_door') {

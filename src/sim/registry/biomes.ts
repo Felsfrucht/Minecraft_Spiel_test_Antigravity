@@ -142,7 +142,7 @@ export const BIOME_LIST: readonly BiomeDef[] = Object.freeze([
     foliageTint: [43, 187, 15],
     waterTint: [138, 137, 151],
     skyTint: [119, 168, 255],
-    surfaceBlock: BLOCK_IDS.dirt,
+    surfaceBlock: BLOCK_IDS.mycelium,
     subSurfaceBlock: BLOCK_IDS.dirt,
   },
   {
@@ -155,8 +155,8 @@ export const BIOME_LIST: readonly BiomeDef[] = Object.freeze([
     foliageTint: [119, 171, 47],
     waterTint: [63, 118, 228],
     skyTint: [120, 167, 255],
-    surfaceBlock: BLOCK_IDS.stone,
-    subSurfaceBlock: BLOCK_IDS.stone,
+    surfaceBlock: BLOCK_IDS.sculk,
+    subSurfaceBlock: BLOCK_IDS.deepslate,
   },
 ]);
 

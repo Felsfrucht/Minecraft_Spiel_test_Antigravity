@@ -44,8 +44,22 @@ const CARDINAL_OFFSETS: readonly (readonly [number, number, number])[] = [
   [0, 0, -1],
 ];
 
+export type BlockChangedListener = (
+  x: number,
+  y: number,
+  z: number,
+  prevState: BlockStateId,
+  nextState: BlockStateId,
+  dimension: DimensionId,
+) => void;
+
 export class WorldStore {
   private readonly chunks = new Map<string, ChunkColumnData>();
+  private onBlockChanged: BlockChangedListener | null = null;
+
+  public setOnBlockChanged(listener: BlockChangedListener | null): void {
+    this.onBlockChanged = listener;
+  }
 
   public getChunk(
     cx: number,
@@ -167,6 +181,10 @@ export class WorldStore {
     const beKey = blockEntityKey(lx, by, lz);
     if (chunk.blockEntities.has(beKey) && (prevState & 0x3ff) !== (stateId & 0x3ff)) {
       chunk.blockEntities.delete(beKey);
+    }
+
+    if (this.onBlockChanged) {
+      this.onBlockChanged(bx, by, bz, prevState, stateId, dimension);
     }
 
     return true;

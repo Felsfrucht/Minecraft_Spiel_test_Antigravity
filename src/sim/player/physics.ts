@@ -23,6 +23,7 @@ import {
   getBlockDef,
   type SoundGroup,
 } from '../registry/blocks';
+import { getBubbleColumnMode, getFluidFlowVectorAt } from '../world/fluids';
 import type { WorldStore } from '../world/worldStore';
 import {
   MOVEMENT_SPEEDS,
@@ -166,7 +167,7 @@ function isWaterAt(
   return pointY === undefined ? true : pointY < by + h;
 }
 
-function isPlayerInWater(
+function isPlayerInFluid(
   world: WorldStore,
   x: number,
   y: number,
@@ -174,7 +175,7 @@ function isPlayerInWater(
   width: number,
   height: number,
   dimension: DimensionId,
-): { inWater: boolean; headSubmerged: boolean } {
+): { inWater: boolean; inLava: boolean; headSubmerged: boolean; bubbleMode: 'up' | 'down' | null } {
   const half = width * 0.4;
   const minBx = Math.floor(x - half);
   const maxBx = Math.floor(x + half);
@@ -185,14 +186,18 @@ function isPlayerInWater(
   const maxBy = Math.floor(y + Math.max(0.2, height - 0.1));
 
   let inWater = false;
-  for (let by = minBy; by <= maxBy && !inWater; by += 1) {
-    for (let bz = minBz; bz <= maxBz && !inWater; bz += 1) {
+  let inLava = false;
+  for (let by = minBy; by <= maxBy; by += 1) {
+    for (let bz = minBz; bz <= maxBz; bz += 1) {
       for (let bx = minBx; bx <= maxBx; bx += 1) {
+        const blk = world.getBlock(bx, by, bz, dimension);
+        if ((blk & 0x3ff) === BLOCK_IDS.lava && feetY < by + WATER_SURFACE_HEIGHT) {
+          inLava = true;
+        }
         const h = waterHeightAt(world, bx, by, bz, dimension);
         // Overlap test between the player's vertical span and the block's fluid volume.
         if (h > 0 && feetY < by + h) {
           inWater = true;
-          break;
         }
       }
     }
@@ -200,8 +205,11 @@ function isPlayerInWater(
 
   const eyeY = y + (height >= 1.5 ? 1.4 : 0.4);
   const headSubmerged = isWaterAt(world, Math.floor(x), Math.floor(eyeY), Math.floor(z), dimension, eyeY);
+  const bubbleMode = inWater
+    ? getBubbleColumnMode(world, Math.floor(x), Math.floor(feetY), Math.floor(z), dimension)
+    : null;
 
-  return { inWater, headSubmerged };
+  return { inWater, inLava, headSubmerged, bubbleMode };
 }
 
 function isPlayerOnLadder(
@@ -280,8 +288,8 @@ export function stepPlayerPhysics(
 
   // 3. Sense fluid & ladder state
   const waterInfo = isSpectator
-    ? { inWater: false, headSubmerged: false }
-    : isPlayerInWater(
+    ? { inWater: false, inLava: false, headSubmerged: false, bubbleMode: null }
+    : isPlayerInFluid(
         world,
         player.pos.x,
         player.pos.y,
@@ -388,7 +396,9 @@ export function stepPlayerPhysics(
     targetSpeed = MOVEMENT_SPEEDS.sprint;
   }
 
-  if (!player.flying && player.onGround) {
+  if (!player.flying && waterInfo.inLava) {
+    targetSpeed *= 0.45;
+  } else if (!player.flying && player.onGround) {
     targetSpeed *= supportDef.speedMultiplier;
   }
 
@@ -404,6 +414,19 @@ export function stepPlayerPhysics(
   const accelFactor = 1 - drag;
   vxTick = vxTick * drag + wishX * targetPerTick * accelFactor;
   vzTick = vzTick * drag + wishZ * targetPerTick * accelFactor;
+
+  if (!player.flying && !isSpectator && (player.inWater || waterInfo.inLava)) {
+    const flow = getFluidFlowVectorAt(
+      world,
+      Math.floor(player.pos.x),
+      Math.floor(player.pos.y + 0.1),
+      Math.floor(player.pos.z),
+      player.dimension,
+    );
+    const pushStrength = waterInfo.inLava ? 0.004 : 0.014;
+    vxTick += flow.x * pushStrength;
+    vzTick += flow.z * pushStrength;
+  }
 
   if (Math.abs(vxTick) < 1e-6) vxTick = 0;
   if (Math.abs(vzTick) < 1e-6) vzTick = 0;
@@ -423,12 +446,23 @@ export function stepPlayerPhysics(
     }
     player.fallDistance = 0;
   } else if (player.inWater) {
-    if (input.jump) {
+    if (waterInfo.bubbleMode === 'up') {
+      vyTick = Math.min(0.45, vyTick + 0.14);
+    } else if (waterInfo.bubbleMode === 'down') {
+      vyTick = Math.max(-0.45, vyTick - 0.12);
+    } else if (input.jump) {
       vyTick = Math.min(0.24, vyTick + 0.08);
     } else if (input.sneak) {
       vyTick = Math.max(-0.24, vyTick - 0.06);
     } else {
       vyTick = (vyTick - 0.02) * 0.8;
+    }
+    player.fallDistance = 0;
+  } else if (waterInfo.inLava) {
+    if (input.jump) {
+      vyTick = Math.min(0.16, vyTick + 0.05);
+    } else {
+      vyTick = (vyTick - 0.02) * 0.5;
     }
     player.fallDistance = 0;
   } else {
